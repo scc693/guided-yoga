@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Audio click-detection tests</title>
+  <style>
+    body { font-family: ui-monospace, monospace; background: #0a1420; color: #cde; padding: 24px; }
+    h1 { font-size: 16px; }
+    .row { padding: 8px 12px; margin: 6px 0; border-radius: 6px; background: #122030; }
+    .pass { border-left: 4px solid #3c9; }
+    .fail { border-left: 4px solid #e55; }
+    .detail { color: #89a; font-size: 12px; margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <h1>Offline audio render — click / discontinuity detection</h1>
+  <p style="font-size:12px;color:#89a">
+    Renders the synthesis graphs through an OfflineAudioContext and scans for
+    sample-to-sample jumps. Smooth signals (tones, envelopes, brown noise)
+    must not contain delta outliers; the brown-noise loop wrap must be as
+    smooth as its interior.
+  </p>
+  <div id="results">running…</div>
+
+  <script type="module">
+    import { createNoiseBuffer, loopSource } from '/src/audio/noise.js';
+    import { buildToneGraph } from '/src/audio/engine.js';
+    import { triggerDrip, triggerThunder } from '/src/audio/environments.js';
+
+    const results = document.getElementById('results');
+    let failures = 0;
+
+    function report(name, pass, detail) {
+      if (!pass) failures++;
+      const div = document.createElement('div');
+      div.className = `row ${pass ? 'pass' : 'fail'}`;
+      div.innerHTML = `<b>${pass ? 'PASS' : 'FAIL'}</b> — ${name}<div class="detail">${detail}</div>`;
+      results.appendChild(div);
+    }
+
+    function maxDelta(d) {
+      let m = 0;
+      for (let i = 1; i < d.length; i++) m = Math.max(m, Math.abs(d[i] - d[i - 1]));
+      return m;
+    }
+    function stereoMaxDelta(buf) {
+      return Math.max(maxDelta(buf.getChannelData(0)), maxDelta(buf.getChannelData(1)));
+    }
+
+    const SR = 48000;
+
+    async function run() {
+      results.textContent = '';
+
+      // 1. Brown-noise buffer: the loop wrap (last sample → first sample) must
+      //    be no bigger than the largest step inside the buffer. This was the
+      //    original clicking bug.
+      {
+        const ctx = new OfflineAudioContext(2, SR, SR);
+        const buf = createNoiseBuffer(ctx, 'brown', 4);
+        const d = buf.getChannelData(0);
+        const interior = maxDelta(d);
+        const wrap = Math.abs(d[0] - d[d.length - 1]);
+        report('Brown noise loop-wrap continuity', wrap <= interior * 1.5,
+          `wrap Δ=${wrap.toFixed(5)}, interior max Δ=${interior.toFixed(5)}`);
+      }
+
+      // 2. Same thing but actually rendered: loop a 4s brown buffer for 9s so
+      //    the render crosses the loop point twice.
+      {
+        const ctx = new OfflineAudioContext(2, SR * 9, SR);
+        const buf = createNoiseBuffer(ctx, 'brown', 4);
+        const interior = maxDelta(buf.getChannelData(0));
+        const src = loopSource(ctx, buf);
+        src.connect(ctx.destination);
+        src.start();
+        const r = await ctx.startRendering();
+        const m = stereoMaxDelta(r);
+        report('Brown noise rendered across 2 loop points', m <= interior * 1.5 + 1e-4,
+          `rendered max Δ=${m.toFixed(5)}, buffer interior Δ=${interior.toFixed(5)}`);
+      }
+
+      // 3. Binaural + isochronic together (the old intermodulation/click case),
+      //    including a phase transition ramp mid-render.
+      {
+        const ctx = new OfflineAudioContext(2, SR * 8, SR);
+        const master = ctx.createGain();
+        master.gain.value = 0.65;
+        master.connect(ctx.destination);
+        const tone = buildToneGraph(ctx, master, 'alpha', { isoEnabled: true, isoVol: 0.25 });
+        tone.start(0);
+        tone.setPhase('delta', 4);
+        const r = await ctx.startRendering();
+        const m = stereoMaxDelta(r);
+        report('Binaural + isochronic with phase transition', m < 0.05, `max Δ=${m.toFixed(5)} (threshold 0.05)`);
+      }
+
+      // 4. Drip one-shots: onset attack must not click.
+      {
+        const ctx = new OfflineAudioContext(2, SR * 3, SR);
+        const g = ctx.createGain();
+        g.connect(ctx.destination);
+        triggerDrip(ctx, g, null, 0.5, { dryLevel: 1 });
+        triggerDrip(ctx, g, null, 1.5, { dryLevel: 1 });
+        const r = await ctx.startRendering();
+        const m = stereoMaxDelta(r);
+        report('Drip one-shot onsets', m < 0.1, `max Δ=${m.toFixed(5)} (threshold 0.1)`);
+      }
+
+      // 5. Thunder one-shot: slow attack, no hard edges.
+      {
+        const ctx = new OfflineAudioContext(2, SR * 11, SR);
+        const g = ctx.createGain();
+        g.connect(ctx.destination);
+        const buf = createNoiseBuffer(ctx, 'brown', 8);
+        triggerThunder(ctx, g, 0.5, buf, false);
+        const r = await ctx.startRendering();
+        const m = stereoMaxDelta(r);
+        report('Thunder one-shot', m < 0.15, `max Δ=${m.toFixed(5)} (threshold 0.15)`);
+      }
+
+      // 6. Session stop fade must reach true silence before the context closes.
+      {
+        const ctx = new OfflineAudioContext(2, SR * 5, SR);
+        const fade = ctx.createGain();
+        fade.gain.value = 1;
+        fade.connect(ctx.destination);
+        const tone = buildToneGraph(ctx, fade, 'alpha', { isoEnabled: true, isoVol: 0.25 });
+        tone.start(0);
+        fade.gain.setValueAtTime(1, 3);
+        fade.gain.linearRampToValueAtTime(0, 3.7);
+        const r = await ctx.startRendering();
+        const d = r.getChannelData(0);
+        const tail = d.subarray(d.length - 4800);
+        let rms = 0;
+        for (const v of tail) rms += v * v;
+        rms = Math.sqrt(rms / tail.length);
+        report('Stop fade reaches silence', rms < 1e-4, `tail RMS=${rms.toExponential(2)}`);
+      }
+
+      const h = document.createElement('h1');
+      h.id = 'summary';
+      h.textContent = failures === 0 ? 'ALL TESTS PASSED' : `${failures} TEST(S) FAILED`;
+      h.style.color = failures === 0 ? '#3c9' : '#e55';
+      results.appendChild(h);
+    }
+
+    run().catch((e) => {
+      results.textContent = 'Test run crashed: ' + e.message;
+      const h = document.createElement('h1');
+      h.id = 'summary';
+      h.textContent = 'CRASHED';
+      h.style.color = '#e55';
+      results.appendChild(h);
+    });
+  </script>
+</body>
+</html>
