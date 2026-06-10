@@ -69,8 +69,10 @@ assets — everything is generated with the Web Audio API.
 
 - `src/audio/` is the audio engine. Invariants: never write `.value` on a
   running AudioParam (use `setTargetAtTime`/anchored ramps), noise buffers
-  must be loop-crossfaded (`noise.js`), the isochronic carrier stays one
-  octave above the binaural carrier to avoid intermodulation.
+  must be loop-crossfaded (`noise.js`), the isochronic carrier stays at an
+  irrational ratio (`ISO_RATIO` ≈ φ², `engine.js`) of the binaural carrier —
+  integer ratios cause intermodulation clicking (1x) or mistuned-octave
+  warble (2x).
 - One-shot voices (drips, thunder, chirps) take an explicit `when` time so
   `dev/audio-test.html` can render them through an OfflineAudioContext and
   scan for clicks. Run that page after any audio change.

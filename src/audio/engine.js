@@ -21,13 +21,21 @@ function rampTo(param, value, ctx, secs) {
   param.linearRampToValueAtTime(value, now + secs);
 }
 
-// Smooth pulse curve for the isochronic gate: a sine LFO pushed through this
-// becomes a ~50%-duty pulse train with rounded (smoothstep) edges — sharp
-// enough to entrain, smooth enough to never click. Replaces the old square
-// LFO + lowpass hack.
+// Isochronic carrier sits at an irrational multiple of the binaural carrier.
+// Integer ratios are trouble: at 1x it beats directly against the binaural
+// pair (the original clicking), and at exactly 2x each ear hears a mistuned
+// octave of its own oscillator (off by the beat frequency), which the
+// cochlea renders as a rapid warble at that rate. φ² has no low-order
+// harmonic coincidence with either oscillator.
+const ISO_RATIO = 2.618;
+
+// Pulse curve for the isochronic gate: a sine LFO pushed through this
+// becomes a pulse train that is fully silent ~half the cycle, full-on ~35%,
+// with smoothstep ramps between — distinct pulses (not tremolo-like AM,
+// which reads as warble), edges still too slow to click.
 function pulseCurve(n = 1024) {
   const curve = new Float32Array(n);
-  const a = -0.3, b = 0.5;
+  const a = -0.05, b = 0.45;
   for (let i = 0; i < n; i++) {
     const x = (i / (n - 1)) * 2 - 1;
     const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -55,15 +63,11 @@ export function buildToneGraph(ctx, dest, phaseKey, { isoEnabled = true, isoVol 
   ro.connect(rp); rp.connect(bg);
   bg.connect(dest);
 
-  // Isochronic layer. The tone sits an octave ABOVE the binaural carrier —
-  // at the same frequency it beats against both binaural oscillators
-  // (carrier ± beat/2), which was the audible throbbing/clicking when both
-  // layers were enabled in the old version.
   let iso = null;
   if (isoEnabled) {
     const osc = ctx.createOscillator();
     osc.type = 'sine';
-    osc.frequency.value = carrierHz * 2;
+    osc.frequency.value = carrierHz * ISO_RATIO;
     const gate = ctx.createGain(); gate.gain.value = 0;
     const lfo = ctx.createOscillator();
     lfo.type = 'sine';
@@ -91,7 +95,7 @@ export function buildToneGraph(ctx, dest, phaseKey, { isoEnabled = true, isoVol 
       rampTo(lo.frequency, cfg.carrierHz - cfg.binauralHz / 2, ctx, secs);
       rampTo(ro.frequency, cfg.carrierHz + cfg.binauralHz / 2, ctx, secs);
       if (iso) {
-        rampTo(iso.osc.frequency, cfg.carrierHz * 2, ctx, secs);
+        rampTo(iso.osc.frequency, cfg.carrierHz * ISO_RATIO, ctx, secs);
         rampTo(iso.lfo.frequency, cfg.binauralHz, ctx, secs);
       }
     },

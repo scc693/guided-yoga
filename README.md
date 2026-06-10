@@ -8,8 +8,9 @@ network needed after the first visit.
 
 - **Binaural beat entrainment** through five phases (alpha → theta →
   borderland → delta → come-up) with smooth frequency transitions
-- **Isochronic tone layer** (smooth-pulse gated, one octave above the
-  binaural carrier so the two layers never beat against each other)
+- **Isochronic tone layer** (smooth-pulse gated, carrier at an irrational
+  ratio of the binaural carrier so the two layers never beat or warble
+  against each other)
 - **8 synthesized sound environments**: Brown Noise, Ocean Waves, Rain,
   Thunderstorm, Drippy Cave, Wind, Stream, Night Crickets — stereo,
   seamlessly looped, switchable mid-session
