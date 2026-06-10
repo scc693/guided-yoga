@@ -339,22 +339,12 @@ function stream(ctx) {
   const out = ctx.createGain();
   out.gain.value = 1;
 
-  // Low burble band with fast shallow wobble
+  // Low burble band
   const burbleSrc = loopSource(ctx, createNoiseBuffer(ctx, 'pink', 10));
   const burbleBp = ctx.createBiquadFilter();
   burbleBp.type = 'bandpass'; burbleBp.frequency.value = 550; burbleBp.Q.value = 1.1;
   const burbleG = ctx.createGain(); burbleG.gain.value = 0.5;
   burbleSrc.connect(burbleBp); burbleBp.connect(burbleG); burbleG.connect(out);
-
-  const lfoA = ctx.createOscillator(); lfoA.frequency.value = 0.5;
-  const lfoAG = ctx.createGain(); lfoAG.gain.value = 120;
-  lfoA.connect(lfoAG); lfoAG.connect(burbleBp.frequency);
-  const lfoB = ctx.createOscillator(); lfoB.frequency.value = 1.3;
-  const lfoBG = ctx.createGain(); lfoBG.gain.value = 60;
-  lfoB.connect(lfoBG); lfoBG.connect(burbleBp.frequency);
-  const lfoC = ctx.createOscillator(); lfoC.frequency.value = 0.9;
-  const lfoCG = ctx.createGain(); lfoCG.gain.value = 0.08;
-  lfoC.connect(lfoCG); lfoCG.connect(burbleG.gain);
 
   // Bright trickle band over the top (separate noise so it decorrelates)
   const trickleSrc = loopSource(ctx, createNoiseBuffer(ctx, 'pink', 8));
@@ -364,22 +354,30 @@ function stream(ctx) {
   trickleBp.type = 'bandpass'; trickleBp.frequency.value = 3200; trickleBp.Q.value = 0.8;
   const trickleG = ctx.createGain(); trickleG.gain.value = 0.15;
   trickleSrc.connect(trickleHp); trickleHp.connect(trickleBp); trickleBp.connect(trickleG); trickleG.connect(out);
-  const lfoD = ctx.createOscillator(); lfoD.frequency.value = 1.7;
-  const lfoDG = ctx.createGain(); lfoDG.gain.value = 0.04;
-  lfoD.connect(lfoDG); lfoDG.connect(trickleG.gain);
+
+  // Aperiodic burble: wander to new random filter/gain targets at irregular
+  // intervals (like Wind's gusts). Fixed-rate sine LFOs here sounded like a
+  // rapid mechanical pulse — water never modulates on a steady period.
+  const wander = makeScheduler(ctx, () => {
+    const t = ctx.currentTime;
+    const tc = rand(0.3, 0.7);
+    burbleBp.frequency.setTargetAtTime(rand(450, 700), t, tc);
+    burbleG.gain.setTargetAtTime(rand(0.42, 0.58), t, tc);
+    trickleG.gain.setTargetAtTime(rand(0.11, 0.18), t, tc);
+  }, 0.4, 1.2);
 
   // Occasional little plips of water on stone
-  const sched = makeScheduler(ctx, () => {
+  const plips = makeScheduler(ctx, () => {
     triggerDrip(ctx, out, null, ctx.currentTime + 0.05, {
       f0: rand(900, 2000), peak: rand(0.03, 0.06), dryLevel: 1,
     });
   }, 0.7, 2.5);
 
-  const sources = [burbleSrc, trickleSrc, lfoA, lfoB, lfoC, lfoD];
+  const sources = [burbleSrc, trickleSrc];
   return {
     output: out,
-    start() { startAll(sources); sched.start(); },
-    stop() { sched.stop(); stopAll(sources); },
+    start() { startAll(sources); wander.start(); plips.start(); },
+    stop() { wander.stop(); plips.stop(); stopAll(sources); },
   };
 }
 
