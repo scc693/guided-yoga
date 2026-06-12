@@ -1,4 +1,5 @@
 import { PHASE_CONFIG, ENV_OPTIONS, fmt } from '../config.js';
+import Toggle from './Toggle.jsx';
 
 export default function SessionScreen(props) {
   const {
@@ -7,6 +8,7 @@ export default function SessionScreen(props) {
     currentConfig, currentColor, toneVol, setToneVol,
     isoVol, setIsoVol, isoEnabled,
     envVol, setEnvVol, soundEnv, onChangeEnv,
+    voiceEnabled, onToggleVoice,
     onTogglePause, onEnd, canvasRef, sessionComplete,
   } = props;
 
@@ -205,6 +207,10 @@ export default function SessionScreen(props) {
               style={{'--thumb':'#5EC9B4'}} onChange={e=>setEnvVol(+e.target.value)}/>
           </div>
         )}
+        <div style={{display:'flex',alignItems:'center',gap:12}}>
+          <span style={{fontSize:11,color:'rgba(107,190,223,0.7)',whiteSpace:'nowrap',minWidth:42}}>Voice</span>
+          <Toggle on={voiceEnabled} onChange={onToggleVoice} color="#6BBEDF"/>
+        </div>
         <div style={{display:'flex',gap:10,justifyContent:'center'}}>
           <button onClick={onTogglePause} style={{
             flex:1, maxWidth:180, padding:'13px', borderRadius:12, border:`1px solid ${currentColor}44`,
