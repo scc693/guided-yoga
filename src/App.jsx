@@ -195,6 +195,13 @@ export default function App() {
   }, [tab, selectedPreset, selectedGoal, customDurations, soundEnv, toneVol, envVol,
       isoVol, isoEnabled, wakeLockEnabled, timer, doSpeak, acquireWakeLock, releaseWakeLock]);
 
+  const toggleVoice = useCallback(() => {
+    setVoiceEnabled(prev => {
+      if (prev) { try { window.speechSynthesis?.cancel(); } catch { /* no speech */ } }
+      return !prev;
+    });
+  }, []);
+
   const togglePause = useCallback(() => {
     if (timer.isPaused) {
       timer.resume();
@@ -282,6 +289,7 @@ export default function App() {
             isoEnabled={isoEnabled}
             envVol={envVol} setEnvVol={setEnvVol}
             soundEnv={soundEnv} onChangeEnv={changeEnv}
+            voiceEnabled={voiceEnabled} onToggleVoice={toggleVoice}
             onTogglePause={togglePause}
             onEnd={endSession}
             canvasRef={canvasRef}
